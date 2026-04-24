@@ -1,0 +1,14 @@
+<configuration>
+    <root level="WARN">
+        <appender-ref ref="STDOUT" />
+    </root>
+
+    <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>%msg%n</pattern>
+        </encoder>
+    </appender>
+
+    <logger name="io.netty" level="WARN" />
+    <logger name="io.ktor" level="WARN" />
+</configuration>

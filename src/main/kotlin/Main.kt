@@ -1,3 +1,5 @@
+import client.OllamaClient
+import config.AppConfig
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.ConnectException
@@ -9,10 +11,9 @@ import java.nio.file.Path
 import java.nio.file.StandardOpenOption
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicBoolean
-import client.OllamaClient
-import config.AppConfig
 import kotlinx.serialization.json.Json
 import models.ChatMessage
+import network.LocalNetworkAddresses
 import server.LocalLlmServer
 import service.ChatService
 import service.ChatServiceResult
@@ -20,13 +21,16 @@ import service.ChatServiceResult
 private const val OUTPUT_FILE = "output.txt"
 private const val USER_ROLE = "user"
 private const val ASSISTANT_ROLE = "assistant"
+
 private val json = Json {
     ignoreUnknownKeys = true
     encodeDefaults = true
 }
+
 private val consoleReader = BufferedReader(
     InputStreamReader(System.`in`, detectConsoleCharset())
 )
+
 private val systemConsole = System.console()
 
 fun main(args: Array<String>) {
@@ -34,14 +38,13 @@ fun main(args: Array<String>) {
     val chatService = createChatService(config)
 
     if (config.appMode == "server") {
-        println(
-            "Запуск HTTP-сервера на ${config.serverHost}:${config.serverPort}"
-        )
+        println("Запуск HTTP-сервера на ${config.serverHost}:${config.serverPort}")
         LocalLlmServer(
             config = config,
             chatService = chatService,
             json = json
-        ).start(wait = true)
+        ).start(wait = false)
+        printServerAccessInfo(config)
         return
     }
 
@@ -60,6 +63,21 @@ private fun createChatService(config: AppConfig): ChatService {
             requestTimeout = Duration.ofSeconds(config.requestTimeoutSeconds)
         )
     )
+}
+
+private fun printServerAccessInfo(config: AppConfig) {
+    println("Локальный адрес: http://localhost:${config.serverPort}")
+
+    val networkAddresses = LocalNetworkAddresses.detect()
+    if (networkAddresses.isEmpty()) {
+        println("Сетевые IPv4-адреса не найдены.")
+        return
+    }
+
+    println("Доступ из локальной сети:")
+    networkAddresses.forEach { address ->
+        println("http://$address:${config.serverPort}")
+    }
 }
 
 private fun runCliChat(config: AppConfig, chatService: ChatService) {
@@ -129,9 +147,7 @@ private fun runCliChat(config: AppConfig, chatService: ChatService) {
             }
 
             ChatServiceResult.EmptyMessage -> {
-                println(
-                    "Ответ Ollama не содержит текста в message.content."
-                )
+                println("Ответ Ollama не содержит текста в message.content.")
             }
         }
     }
@@ -169,11 +185,14 @@ private fun formatHttpError(statusCode: Int, responseBody: String, model: String
         statusCode == 404 && normalizedBody.contains("model") && normalizedBody.contains("not found") ->
             "Модель `$model` не найдена в Ollama. " +
                 "Сначала загрузите её командой `ollama pull $model`."
+
         statusCode == 404 ->
             "Ошибка 404 от Ollama. Проверьте, что адрес API указан верно."
+
         statusCode >= 500 ->
             "Ошибка Ollama на стороне сервера ($statusCode). " +
                 "Можно попробовать перезапустить `ollama serve`."
+
         else ->
             "Ошибка запроса к Ollama API. " +
                 "Статус $statusCode. Тело ответа: $responseBody"
