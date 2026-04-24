@@ -39,12 +39,18 @@ fun main(args: Array<String>) {
 
     if (config.appMode == "server") {
         println("Запуск HTTP-сервера на ${config.serverHost}:${config.serverPort}")
-        LocalLlmServer(
+        val engine = LocalLlmServer(
             config = config,
             chatService = chatService,
             json = json
         ).start(wait = false)
         printServerAccessInfo(config)
+        Runtime.getRuntime().addShutdownHook(
+            Thread {
+                engine.stop(1_000, 5_000)
+            }
+        )
+        Thread.currentThread().join()
         return
     }
 
