@@ -31,7 +31,7 @@ private val systemConsole = System.console()
 
 fun main(args: Array<String>) {
     val config = AppConfig.load(args)
-    val chatService = createChatService()
+    val chatService = createChatService(config)
 
     if (config.appMode == "server") {
         println(
@@ -48,7 +48,7 @@ fun main(args: Array<String>) {
     runCliChat(config, chatService)
 }
 
-private fun createChatService(): ChatService {
+private fun createChatService(config: AppConfig): ChatService {
     val httpClient = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(10))
         .build()
@@ -56,7 +56,8 @@ private fun createChatService(): ChatService {
     return ChatService(
         ollamaClient = OllamaClient(
             httpClient = httpClient,
-            json = json
+            json = json,
+            requestTimeout = Duration.ofSeconds(config.requestTimeoutSeconds)
         )
     )
 }

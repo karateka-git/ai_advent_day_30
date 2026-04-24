@@ -66,6 +66,17 @@ private fun Application.configureRoutes(config: AppConfig, chatService: ChatServ
                 }
             }
         }
+
+        get("/api/limits") {
+            call.respond(
+                LimitsResponse(
+                    rateLimitPerMinute = config.rateLimitPerMinute,
+                    maxContextChars = config.maxContextChars,
+                    maxConcurrentRequests = config.maxConcurrentRequests,
+                    requestTimeoutSeconds = config.requestTimeoutSeconds
+                )
+            )
+        }
     }
 }
 
@@ -74,4 +85,12 @@ internal data class HealthResponse(
     val status: String,
     val backend: String,
     val backendUrl: String
+)
+
+@Serializable
+internal data class LimitsResponse(
+    val rateLimitPerMinute: Int,
+    val maxContextChars: Int,
+    val maxConcurrentRequests: Int,
+    val requestTimeoutSeconds: Long
 )
