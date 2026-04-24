@@ -1,10 +1,7 @@
 import java.io.BufferedReader
 import java.io.InputStreamReader
-import java.net.URI
 import java.net.ConnectException
 import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
 import java.nio.charset.Charset
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -13,11 +10,11 @@ import java.nio.file.StandardOpenOption
 import java.time.Duration
 import java.util.Properties
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.serialization.SerializationException
+import client.OllamaClient
 import kotlinx.serialization.json.Json
 import models.ChatMessage
-import models.OllamaChatRequest
-import models.OllamaChatResponse
+import service.ChatService
+import service.ChatServiceResult
 
 private const val CONFIG_FILE = "config/app.properties"
 private const val OUTPUT_FILE = "output.txt"
@@ -51,6 +48,12 @@ fun main(args: Array<String>) {
     val httpClient = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(10))
         .build()
+    val chatService = ChatService(
+        ollamaClient = OllamaClient(
+            httpClient = httpClient,
+            json = json
+        )
+    )
 
     println("\u041b\u043e\u043a\u0430\u043b\u044c\u043d\u044b\u0439 \u0447\u0430\u0442 \u0441 Ollama \u0437\u0430\u043f\u0443\u0449\u0435\u043d.")
     println("\u041c\u043e\u0434\u0435\u043b\u044c: $model")
@@ -72,68 +75,52 @@ fun main(args: Array<String>) {
             break
         }
 
-        val pendingConversation = conversation + ChatMessage(role = USER_ROLE, content = prompt)
-        val requestBody = json.encodeToString(
-            OllamaChatRequest(
-                model = model,
-                messages = pendingConversation
-            )
-        )
-
-        val request = HttpRequest.newBuilder()
-            .uri(URI.create(apiUrl))
-            .header("Content-Type", "application/json; charset=UTF-8")
-            .timeout(Duration.ofMinutes(2))
-            .POST(
-                HttpRequest.BodyPublishers.ofString(
-                    requestBody,
-                    StandardCharsets.UTF_8
-                )
-            )
-            .build()
-
         val loading = LoadingIndicator()
         loading.start()
 
-        val response = try {
-            httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
-        } catch (exception: Exception) {
-            loading.stop()
-            println(formatConnectionError(apiUrl, exception))
-            continue
-        } finally {
-            loading.stop()
-        }
+        val result = chatService.completeChat(
+            apiUrl = apiUrl,
+            model = model,
+            conversation = conversation,
+            prompt = prompt
+        )
+        loading.stop()
 
-        if (response.statusCode() !in 200..299) {
-            println(formatHttpError(response.statusCode(), response.body(), model))
-            continue
-        }
+        when (result) {
+            is ChatServiceResult.Success -> {
+                conversation.clear()
+                conversation += result.updatedConversation
+                writeOutputFile(conversation)
+                println("\u0410\u0441\u0441\u0438\u0441\u0442\u0435\u043d\u0442: ${result.assistantMessage}")
+            }
 
-        val completion = try {
-            json.decodeFromString<OllamaChatResponse>(response.body())
-        } catch (exception: SerializationException) {
-            println(
-                "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0440\u0430\u0437\u043e\u0431\u0440\u0430\u0442\u044c \u043e\u0442\u0432\u0435\u0442 Ollama. " +
-                    "\u041f\u0440\u043e\u0432\u0435\u0440\u044c\u0442\u0435 \u043b\u043e\u0433\u0438 \u0441\u0435\u0440\u0432\u0435\u0440\u0430. " +
-                    "\u0418\u0441\u0445\u043e\u0434\u043d\u0430\u044f \u043e\u0448\u0438\u0431\u043a\u0430: ${exception.message}"
-            )
-            continue
-        }
-        if (!completion.error.isNullOrBlank()) {
-            println("\u041e\u0448\u0438\u0431\u043a\u0430 Ollama: ${completion.error}")
-            continue
-        }
-        val content = completion.message?.content?.takeIf { it.isNotBlank() }
-        if (content == null) {
-            println("\u041e\u0442\u0432\u0435\u0442 Ollama \u043d\u0435 \u0441\u043e\u0434\u0435\u0440\u0436\u0438\u0442 \u0442\u0435\u043a\u0441\u0442\u0430 \u0432 message.content.")
-            continue
-        }
+            is ChatServiceResult.TransportError -> {
+                println(formatConnectionError(apiUrl, result.exception))
+            }
 
-        conversation += ChatMessage(role = USER_ROLE, content = prompt)
-        conversation += ChatMessage(role = ASSISTANT_ROLE, content = content)
-        writeOutputFile(conversation)
-        println("\u0410\u0441\u0441\u0438\u0441\u0442\u0435\u043d\u0442: $content")
+            is ChatServiceResult.HttpError -> {
+                println(formatHttpError(result.statusCode, result.responseBody, model))
+            }
+
+            is ChatServiceResult.InvalidResponse -> {
+                println(
+                    "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0440\u0430\u0437\u043e\u0431\u0440\u0430\u0442\u044c \u043e\u0442\u0432\u0435\u0442 Ollama. " +
+                        "\u041f\u0440\u043e\u0432\u0435\u0440\u044c\u0442\u0435 \u043b\u043e\u0433\u0438 \u0441\u0435\u0440\u0432\u0435\u0440\u0430. " +
+                        "\u0418\u0441\u0445\u043e\u0434\u043d\u0430\u044f \u043e\u0448\u0438\u0431\u043a\u0430: ${result.exception.message}"
+                )
+            }
+
+            is ChatServiceResult.ModelError -> {
+                println("\u041e\u0448\u0438\u0431\u043a\u0430 Ollama: ${result.message}")
+            }
+
+            ChatServiceResult.EmptyMessage -> {
+                println(
+                    "\u041e\u0442\u0432\u0435\u0442 Ollama \u043d\u0435 \u0441\u043e\u0434\u0435\u0440\u0436\u0438\u0442 " +
+                        "\u0442\u0435\u043a\u0441\u0442\u0430 \u0432 message.content."
+                )
+            }
+        }
     }
 }
 
