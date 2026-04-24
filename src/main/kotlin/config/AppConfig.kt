@@ -1,5 +1,7 @@
 package config
 
+import java.io.StringReader
+import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Properties
@@ -73,8 +75,11 @@ internal data class AppConfig(
                 return Properties()
             }
 
+            val content = Files.readString(configPath, StandardCharsets.UTF_8)
+                .removePrefix("\uFEFF")
+
             return Properties().apply {
-                Files.newInputStream(configPath).use(::load)
+                StringReader(content).use(::load)
             }
         }
 

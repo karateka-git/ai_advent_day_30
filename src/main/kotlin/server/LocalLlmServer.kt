@@ -11,6 +11,7 @@ import io.ktor.server.application.install
 import io.ktor.server.engine.ApplicationEngine
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
+import io.ktor.server.plugins.origin
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
@@ -28,6 +29,8 @@ internal class LocalLlmServer(
     private val chatService: ChatService,
     private val json: Json
 ) {
+    private val rateLimiter = RateLimiter(config.rateLimitPerMinute)
+
     fun start(wait: Boolean = true): ApplicationEngine =
         embeddedServer(
             factory = Netty,
@@ -35,7 +38,7 @@ internal class LocalLlmServer(
             port = config.serverPort
         ) {
             configureSerialization(json)
-            configureRoutes(config, chatService)
+            configureRoutes(config, chatService, rateLimiter)
         }.start(wait = wait)
 }
 
@@ -45,7 +48,11 @@ private fun Application.configureSerialization(json: Json) {
     }
 }
 
-private fun Application.configureRoutes(config: AppConfig, chatService: ChatService) {
+private fun Application.configureRoutes(
+    config: AppConfig,
+    chatService: ChatService,
+    rateLimiter: RateLimiter
+) {
     routing {
         get("/api/health") {
             when (val health = chatService.checkHealth(config.ollamaApiUrl)) {
@@ -84,6 +91,15 @@ private fun Application.configureRoutes(config: AppConfig, chatService: ChatServ
         }
 
         post("/api/chat") {
+            val clientId = call.request.origin.remoteHost
+            if (!rateLimiter.tryAcquire(clientId)) {
+                call.respond(
+                    HttpStatusCode.TooManyRequests,
+                    ErrorResponse("Превышен лимит запросов. Попробуйте позже.")
+                )
+                return@post
+            }
+
             val request = try {
                 call.receive<ChatRequest>()
             } catch (_: BadRequestException) {
