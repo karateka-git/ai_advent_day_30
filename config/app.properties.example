@@ -1,3 +1,5 @@
 APP_MODE=cli
 MODEL=qwen3.5:4b
 OLLAMA_API_URL=http://localhost:11434/api/chat
+SERVER_HOST=0.0.0.0
+SERVER_PORT=8080

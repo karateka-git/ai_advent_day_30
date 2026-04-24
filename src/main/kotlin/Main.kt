@@ -8,19 +8,16 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption
 import java.time.Duration
-import java.util.Properties
 import java.util.concurrent.atomic.AtomicBoolean
 import client.OllamaClient
+import config.AppConfig
 import kotlinx.serialization.json.Json
 import models.ChatMessage
+import server.LocalLlmServer
 import service.ChatService
 import service.ChatServiceResult
 
-private const val CONFIG_FILE = "config/app.properties"
 private const val OUTPUT_FILE = "output.txt"
-private const val DEFAULT_APP_MODE = "cli"
-private const val DEFAULT_MODEL = "qwen3.5:4b"
-private const val DEFAULT_OLLAMA_API_URL = "http://localhost:11434/api/chat"
 private const val USER_ROLE = "user"
 private const val ASSISTANT_ROLE = "assistant"
 private val json = Json {
@@ -33,31 +30,43 @@ private val consoleReader = BufferedReader(
 private val systemConsole = System.console()
 
 fun main(args: Array<String>) {
-    val config = loadConfig()
-    val appMode = resolveAppMode(args, config)
-    if (appMode == "server") {
+    val config = AppConfig.load(args)
+    val chatService = createChatService()
+
+    if (config.appMode == "server") {
         println(
-            "\u0420\u0435\u0436\u0438\u043c server \u0435\u0449\u0451 \u043d\u0435 \u0440\u0435\u0430\u043b\u0438\u0437\u043e\u0432\u0430\u043d. " +
-                "\u041d\u0430 \u044d\u0442\u043e\u043c \u044d\u0442\u0430\u043f\u0435 \u0434\u043e\u0441\u0442\u0443\u043f\u0435\u043d \u0442\u043e\u043b\u044c\u043a\u043e cli-\u0440\u0435\u0436\u0438\u043c."
+            "\u0417\u0430\u043f\u0443\u0441\u043a HTTP-\u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u043d\u0430 ${config.serverHost}:${config.serverPort}"
         )
+        LocalLlmServer(
+            config = config,
+            chatService = chatService,
+            json = json
+        ).start(wait = true)
         return
     }
-    val model = config.getOptional("MODEL") ?: DEFAULT_MODEL
-    val apiUrl = config.getOptional("OLLAMA_API_URL") ?: DEFAULT_OLLAMA_API_URL
-    val conversation = mutableListOf<ChatMessage>()
+
+    runCliChat(config, chatService)
+}
+
+private fun createChatService(): ChatService {
     val httpClient = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(10))
         .build()
-    val chatService = ChatService(
+
+    return ChatService(
         ollamaClient = OllamaClient(
             httpClient = httpClient,
             json = json
         )
     )
+}
+
+private fun runCliChat(config: AppConfig, chatService: ChatService) {
+    val conversation = mutableListOf<ChatMessage>()
 
     println("\u041b\u043e\u043a\u0430\u043b\u044c\u043d\u044b\u0439 \u0447\u0430\u0442 \u0441 Ollama \u0437\u0430\u043f\u0443\u0449\u0435\u043d.")
-    println("\u041c\u043e\u0434\u0435\u043b\u044c: $model")
-    println("\u0410\u0434\u0440\u0435\u0441 API: $apiUrl")
+    println("\u041c\u043e\u0434\u0435\u043b\u044c: ${config.model}")
+    println("\u0410\u0434\u0440\u0435\u0441 API: ${config.ollamaApiUrl}")
     println("\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u0441\u043e\u043e\u0431\u0449\u0435\u043d\u0438\u0435 \u0438 \u043d\u0430\u0436\u043c\u0438\u0442\u0435 Enter.")
     println("\u0412\u0432\u0435\u0434\u0438\u0442\u0435 'exit' \u0438\u043b\u0438 'quit' \u0434\u043b\u044f \u0432\u044b\u0445\u043e\u0434\u0430.")
 
@@ -79,8 +88,8 @@ fun main(args: Array<String>) {
         loading.start()
 
         val result = chatService.completeChat(
-            apiUrl = apiUrl,
-            model = model,
+            apiUrl = config.ollamaApiUrl,
+            model = config.model,
             conversation = conversation,
             prompt = prompt
         )
@@ -95,11 +104,11 @@ fun main(args: Array<String>) {
             }
 
             is ChatServiceResult.TransportError -> {
-                println(formatConnectionError(apiUrl, result.exception))
+                println(formatConnectionError(config.ollamaApiUrl, result.exception))
             }
 
             is ChatServiceResult.HttpError -> {
-                println(formatHttpError(result.statusCode, result.responseBody, model))
+                println(formatHttpError(result.statusCode, result.responseBody, config.model))
             }
 
             is ChatServiceResult.InvalidResponse -> {
@@ -134,39 +143,6 @@ private fun detectConsoleCharset(): Charset {
 }
 
 private fun readConsoleLine(): String? = systemConsole?.readLine() ?: consoleReader.readLine()
-
-private fun resolveAppMode(args: Array<String>, config: Properties): String {
-    val cliMode = args
-        .firstOrNull { argument -> argument.startsWith("--mode=") }
-        ?.substringAfter('=')
-        ?.trim()
-        ?.takeIf { it.isNotEmpty() }
-
-    val envMode = System.getenv("APP_MODE")
-        ?.trim()
-        ?.takeIf { it.isNotEmpty() }
-
-    val configMode = config.getOptional("APP_MODE")
-
-    return listOfNotNull(cliMode, envMode, configMode)
-        .firstOrNull()
-        ?.lowercase()
-        ?: DEFAULT_APP_MODE
-}
-
-private fun loadConfig(): Properties {
-    val configPath = Path.of(CONFIG_FILE)
-    if (!Files.exists(configPath)) {
-        return Properties()
-    }
-
-    return Properties().apply {
-        Files.newInputStream(configPath).use(::load)
-    }
-}
-
-private fun Properties.getOptional(key: String): String? =
-    getProperty(key)?.takeIf { it.isNotBlank() }
 
 private fun formatConnectionError(apiUrl: String, exception: Exception): String {
     val cause = exception.cause
