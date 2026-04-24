@@ -8,7 +8,7 @@ if /I "%APP_MODE%"=="server" goto run
 
 echo Выберите режим запуска:
 echo 1. cli    - интерактивный чат в консоли
-echo 2. server - будущий HTTP API режим
+echo 2. server - локальный HTTP API
 set /p MODE_CHOICE=Введите 1 или 2: 
 
 if "%MODE_CHOICE%"=="1" set "APP_MODE=cli"
