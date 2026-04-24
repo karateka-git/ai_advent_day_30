@@ -104,6 +104,10 @@ private fun runCliChat(config: AppConfig, chatService: ChatService) {
                 println("Ассистент: ${result.assistantMessage}")
             }
 
+            is ChatServiceResult.TimeoutError -> {
+                println("Ollama не успел ответить за отведённое время.")
+            }
+
             is ChatServiceResult.TransportError -> {
                 println(formatConnectionError(config.ollamaApiUrl, result.exception))
             }

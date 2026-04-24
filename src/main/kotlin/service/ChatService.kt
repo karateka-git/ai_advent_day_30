@@ -1,8 +1,8 @@
 package service
 
 import client.OllamaClient
-import client.OllamaHealthResult
 import client.OllamaClientResult
+import client.OllamaHealthResult
 import models.ChatMessage
 
 internal class ChatService(
@@ -28,6 +28,7 @@ internal class ChatService(
                 )
             }
 
+            is OllamaClientResult.TimeoutError -> ChatServiceResult.TimeoutError(result.exception)
             is OllamaClientResult.TransportError -> ChatServiceResult.TransportError(result.exception)
             is OllamaClientResult.HttpError -> ChatServiceResult.HttpError(
                 result.statusCode,
@@ -54,6 +55,8 @@ internal sealed interface ChatServiceResult {
         val updatedConversation: List<ChatMessage>,
         val assistantMessage: String
     ) : ChatServiceResult
+
+    data class TimeoutError(val exception: Exception) : ChatServiceResult
 
     data class TransportError(val exception: Exception) : ChatServiceResult
 

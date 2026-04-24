@@ -17,6 +17,7 @@ import io.ktor.server.response.respond
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
+import java.util.concurrent.Semaphore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import models.ChatMessage
@@ -29,6 +30,7 @@ internal class LocalLlmServer(
     private val json: Json
 ) {
     private val rateLimiter = RateLimiter(config.rateLimitPerMinute)
+    private val requestSemaphore = Semaphore(config.maxConcurrentRequests)
 
     fun start(wait: Boolean = true): ApplicationEngine =
         embeddedServer(
@@ -37,7 +39,7 @@ internal class LocalLlmServer(
             port = config.serverPort
         ) {
             configureSerialization(json)
-            configureRoutes(config, chatService, rateLimiter)
+            configureRoutes(config, chatService, rateLimiter, requestSemaphore)
         }.start(wait = wait)
 }
 
@@ -50,7 +52,8 @@ private fun Application.configureSerialization(json: Json) {
 private fun Application.configureRoutes(
     config: AppConfig,
     chatService: ChatService,
-    rateLimiter: RateLimiter
+    rateLimiter: RateLimiter,
+    requestSemaphore: Semaphore
 ) {
     routing {
         get("/api/health") {
@@ -95,6 +98,7 @@ private fun Application.configureRoutes(
                 ?.trim()
                 ?.takeIf { it.isNotEmpty() }
                 ?: call.request.local.remoteHost
+
             if (!rateLimiter.tryAcquire(clientId)) {
                 call.respond(
                     HttpStatusCode.TooManyRequests,
@@ -124,65 +128,84 @@ private fun Application.configureRoutes(
                 return@post
             }
 
-            val prompt = request.messages.last().content
-            val conversation = request.messages.dropLast(1)
-            val model = request.model ?: config.model
-
-            when (
-                val result = chatService.completeChat(
-                    apiUrl = config.ollamaApiUrl,
-                    model = model,
-                    conversation = conversation,
-                    prompt = prompt
+            if (!requestSemaphore.tryAcquire()) {
+                call.respond(
+                    HttpStatusCode.ServiceUnavailable,
+                    ErrorResponse("Сервис временно занят. Попробуйте повторить запрос позже.")
                 )
-            ) {
-                is ChatServiceResult.Success -> {
-                    call.respond(
-                        ChatResponse(
-                            message = ChatMessage(
-                                role = "assistant",
-                                content = result.assistantMessage
+                return@post
+            }
+
+            try {
+                val prompt = request.messages.last().content
+                val conversation = request.messages.dropLast(1)
+                val model = request.model ?: config.model
+
+                when (
+                    val result = chatService.completeChat(
+                        apiUrl = config.ollamaApiUrl,
+                        model = model,
+                        conversation = conversation,
+                        prompt = prompt
+                    )
+                ) {
+                    is ChatServiceResult.Success -> {
+                        call.respond(
+                            ChatResponse(
+                                message = ChatMessage(
+                                    role = "assistant",
+                                    content = result.assistantMessage
+                                )
                             )
                         )
-                    )
-                }
+                    }
 
-                is ChatServiceResult.TransportError -> {
-                    call.respond(
-                        HttpStatusCode.ServiceUnavailable,
-                        ErrorResponse("Не удалось подключиться к Ollama.")
-                    )
-                }
-
-                is ChatServiceResult.HttpError -> {
-                    call.respond(
-                        HttpStatusCode.BadGateway,
-                        ErrorResponse(
-                            "Ollama вернул ошибку ${result.statusCode}: ${result.responseBody}"
+                    is ChatServiceResult.TimeoutError -> {
+                        call.respond(
+                            HttpStatusCode.GatewayTimeout,
+                            ErrorResponse("Ollama не успел ответить за отведённое время.")
                         )
-                    )
-                }
+                    }
 
-                is ChatServiceResult.InvalidResponse -> {
-                    call.respond(
-                        HttpStatusCode.BadGateway,
-                        ErrorResponse("Не удалось разобрать ответ Ollama.")
-                    )
-                }
+                    is ChatServiceResult.TransportError -> {
+                        call.respond(
+                            HttpStatusCode.ServiceUnavailable,
+                            ErrorResponse("Не удалось подключиться к Ollama.")
+                        )
+                    }
 
-                is ChatServiceResult.ModelError -> {
-                    call.respond(
-                        HttpStatusCode.BadGateway,
-                        ErrorResponse("Ollama сообщил об ошибке: ${result.message}")
-                    )
-                }
+                    is ChatServiceResult.HttpError -> {
+                        call.respond(
+                            HttpStatusCode.BadGateway,
+                            ErrorResponse(
+                                "Ollama вернул ошибку ${result.statusCode}: ${result.responseBody}"
+                            )
+                        )
+                    }
 
-                ChatServiceResult.EmptyMessage -> {
-                    call.respond(
-                        HttpStatusCode.BadGateway,
-                        ErrorResponse("Ollama не вернул текст ответа.")
-                    )
+                    is ChatServiceResult.InvalidResponse -> {
+                        call.respond(
+                            HttpStatusCode.BadGateway,
+                            ErrorResponse("Не удалось разобрать ответ Ollama.")
+                        )
+                    }
+
+                    is ChatServiceResult.ModelError -> {
+                        call.respond(
+                            HttpStatusCode.BadGateway,
+                            ErrorResponse("Ollama сообщил об ошибке: ${result.message}")
+                        )
+                    }
+
+                    ChatServiceResult.EmptyMessage -> {
+                        call.respond(
+                            HttpStatusCode.BadGateway,
+                            ErrorResponse("Ollama не вернул текст ответа.")
+                        )
+                    }
                 }
+            } finally {
+                requestSemaphore.release()
             }
         }
     }

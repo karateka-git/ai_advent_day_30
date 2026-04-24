@@ -4,6 +4,7 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.net.http.HttpTimeoutException
 import java.nio.charset.StandardCharsets
 import java.time.Duration
 import kotlinx.serialization.SerializationException
@@ -57,6 +58,8 @@ internal class OllamaClient(
 
         val response = try {
             httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
+        } catch (exception: HttpTimeoutException) {
+            return OllamaClientResult.TimeoutError(exception)
         } catch (exception: Exception) {
             return OllamaClientResult.TransportError(exception)
         }
@@ -91,6 +94,8 @@ internal class OllamaClient(
 
 internal sealed interface OllamaClientResult {
     data class Success(val content: String) : OllamaClientResult
+
+    data class TimeoutError(val exception: HttpTimeoutException) : OllamaClientResult
 
     data class TransportError(val exception: Exception) : OllamaClientResult
 
