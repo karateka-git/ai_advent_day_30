@@ -1,6 +1,9 @@
 package server
 
+import client.OllamaHealthResult
 import config.AppConfig
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.call
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
 import io.ktor.server.application.install
@@ -8,7 +11,11 @@ import io.ktor.server.engine.ApplicationEngine
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.server.response.respond
+import io.ktor.server.routing.get
+import io.ktor.server.routing.routing
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.Serializable
 import service.ChatService
 
 internal class LocalLlmServer(
@@ -23,7 +30,7 @@ internal class LocalLlmServer(
             port = config.serverPort
         ) {
             configureSerialization(json)
-            configureRoutes(chatService)
+            configureRoutes(config, chatService)
         }.start(wait = wait)
 }
 
@@ -33,7 +40,38 @@ private fun Application.configureSerialization(json: Json) {
     }
 }
 
-private fun Application.configureRoutes(chatService: ChatService) {
-    val ignored = chatService
-    ignored.hashCode()
+private fun Application.configureRoutes(config: AppConfig, chatService: ChatService) {
+    routing {
+        get("/api/health") {
+            when (val health = chatService.checkHealth(config.ollamaApiUrl)) {
+                is OllamaHealthResult.Reachable -> {
+                    call.respond(
+                        HealthResponse(
+                            status = "доступен",
+                            backend = "доступен",
+                            backendUrl = health.url
+                        )
+                    )
+                }
+
+                is OllamaHealthResult.Unreachable -> {
+                    call.respond(
+                        HttpStatusCode.ServiceUnavailable,
+                        HealthResponse(
+                            status = "ограниченно доступен",
+                            backend = "недоступен",
+                            backendUrl = config.ollamaApiUrl
+                        )
+                    )
+                }
+            }
+        }
+    }
 }
+
+@Serializable
+internal data class HealthResponse(
+    val status: String,
+    val backend: String,
+    val backendUrl: String
+)

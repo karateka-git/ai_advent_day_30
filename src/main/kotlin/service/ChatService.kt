@@ -1,12 +1,15 @@
 package service
 
 import client.OllamaClient
+import client.OllamaHealthResult
 import client.OllamaClientResult
 import models.ChatMessage
 
 internal class ChatService(
     private val ollamaClient: OllamaClient
 ) {
+    fun checkHealth(apiUrl: String): OllamaHealthResult = ollamaClient.checkHealth(apiUrl)
+
     fun completeChat(
         apiUrl: String,
         model: String,

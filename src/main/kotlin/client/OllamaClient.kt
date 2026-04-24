@@ -17,6 +17,29 @@ internal class OllamaClient(
     private val json: Json,
     private val requestTimeout: Duration = Duration.ofMinutes(2)
 ) {
+    fun checkHealth(apiUrl: String): OllamaHealthResult {
+        val healthUrl = buildHealthUrl(apiUrl)
+        val request = HttpRequest.newBuilder()
+            .uri(URI.create(healthUrl))
+            .timeout(requestTimeout)
+            .GET()
+            .build()
+
+        val response = try {
+            httpClient.send(request, HttpResponse.BodyHandlers.discarding())
+        } catch (exception: Exception) {
+            return OllamaHealthResult.Unreachable(exception)
+        }
+
+        return if (response.statusCode() < 500) {
+            OllamaHealthResult.Reachable(healthUrl, response.statusCode())
+        } else {
+            OllamaHealthResult.Unreachable(
+                IllegalStateException("Неожиданный статус backend: ${response.statusCode()}")
+            )
+        }
+    }
+
     fun chat(apiUrl: String, model: String, messages: List<ChatMessage>): OllamaClientResult {
         val requestBody = json.encodeToString(
             OllamaChatRequest(
@@ -57,6 +80,13 @@ internal class OllamaClient(
 
         return OllamaClientResult.Success(content)
     }
+
+    private fun buildHealthUrl(apiUrl: String): String =
+        if (apiUrl.endsWith("/api/chat")) {
+            apiUrl.removeSuffix("/api/chat") + "/api/version"
+        } else {
+            apiUrl
+        }
 }
 
 internal sealed interface OllamaClientResult {
@@ -71,4 +101,10 @@ internal sealed interface OllamaClientResult {
     data class ModelError(val message: String) : OllamaClientResult
 
     data object EmptyMessage : OllamaClientResult
+}
+
+internal sealed interface OllamaHealthResult {
+    data class Reachable(val url: String, val statusCode: Int) : OllamaHealthResult
+
+    data class Unreachable(val exception: Exception) : OllamaHealthResult
 }

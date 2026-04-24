@@ -35,7 +35,7 @@ fun main(args: Array<String>) {
 
     if (config.appMode == "server") {
         println(
-            "\u0417\u0430\u043f\u0443\u0441\u043a HTTP-\u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u043d\u0430 ${config.serverHost}:${config.serverPort}"
+            "Запуск HTTP-сервера на ${config.serverHost}:${config.serverPort}"
         )
         LocalLlmServer(
             config = config,
@@ -64,14 +64,14 @@ private fun createChatService(): ChatService {
 private fun runCliChat(config: AppConfig, chatService: ChatService) {
     val conversation = mutableListOf<ChatMessage>()
 
-    println("\u041b\u043e\u043a\u0430\u043b\u044c\u043d\u044b\u0439 \u0447\u0430\u0442 \u0441 Ollama \u0437\u0430\u043f\u0443\u0449\u0435\u043d.")
-    println("\u041c\u043e\u0434\u0435\u043b\u044c: ${config.model}")
-    println("\u0410\u0434\u0440\u0435\u0441 API: ${config.ollamaApiUrl}")
-    println("\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u0441\u043e\u043e\u0431\u0449\u0435\u043d\u0438\u0435 \u0438 \u043d\u0430\u0436\u043c\u0438\u0442\u0435 Enter.")
-    println("\u0412\u0432\u0435\u0434\u0438\u0442\u0435 'exit' \u0438\u043b\u0438 'quit' \u0434\u043b\u044f \u0432\u044b\u0445\u043e\u0434\u0430.")
+    println("Локальный чат с Ollama запущен.")
+    println("Модель: ${config.model}")
+    println("Адрес API: ${config.ollamaApiUrl}")
+    println("Введите сообщение и нажмите Enter.")
+    println("Введите 'exit' или 'quit' для выхода.")
 
     while (true) {
-        print("\u0412\u044b: ")
+        print("Вы: ")
         val prompt = readConsoleLine()?.trim()
             ?: break
 
@@ -80,7 +80,7 @@ private fun runCliChat(config: AppConfig, chatService: ChatService) {
         }
 
         if (prompt.equals("exit", ignoreCase = true) || prompt.equals("quit", ignoreCase = true)) {
-            println("\u0427\u0430\u0442 \u0437\u0430\u0432\u0435\u0440\u0448\u0451\u043d.")
+            println("Чат завершён.")
             break
         }
 
@@ -100,7 +100,7 @@ private fun runCliChat(config: AppConfig, chatService: ChatService) {
                 conversation.clear()
                 conversation += result.updatedConversation
                 writeOutputFile(conversation)
-                println("\u0410\u0441\u0441\u0438\u0441\u0442\u0435\u043d\u0442: ${result.assistantMessage}")
+                println("Ассистент: ${result.assistantMessage}")
             }
 
             is ChatServiceResult.TransportError -> {
@@ -113,20 +113,19 @@ private fun runCliChat(config: AppConfig, chatService: ChatService) {
 
             is ChatServiceResult.InvalidResponse -> {
                 println(
-                    "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0440\u0430\u0437\u043e\u0431\u0440\u0430\u0442\u044c \u043e\u0442\u0432\u0435\u0442 Ollama. " +
-                        "\u041f\u0440\u043e\u0432\u0435\u0440\u044c\u0442\u0435 \u043b\u043e\u0433\u0438 \u0441\u0435\u0440\u0432\u0435\u0440\u0430. " +
-                        "\u0418\u0441\u0445\u043e\u0434\u043d\u0430\u044f \u043e\u0448\u0438\u0431\u043a\u0430: ${result.exception.message}"
+                    "Не удалось разобрать ответ Ollama. " +
+                        "Проверьте логи сервера. " +
+                        "Исходная ошибка: ${result.exception.message}"
                 )
             }
 
             is ChatServiceResult.ModelError -> {
-                println("\u041e\u0448\u0438\u0431\u043a\u0430 Ollama: ${result.message}")
+                println("Ошибка Ollama: ${result.message}")
             }
 
             ChatServiceResult.EmptyMessage -> {
                 println(
-                    "\u041e\u0442\u0432\u0435\u0442 Ollama \u043d\u0435 \u0441\u043e\u0434\u0435\u0440\u0436\u0438\u0442 " +
-                        "\u0442\u0435\u043a\u0441\u0442\u0430 \u0432 message.content."
+                    "Ответ Ollama не содержит текста в message.content."
                 )
             }
         }
@@ -149,30 +148,30 @@ private fun formatConnectionError(apiUrl: String, exception: Exception): String 
     val connectionUnavailable = exception is ConnectException || cause is ConnectException
 
     val baseMessage = if (connectionUnavailable) {
-        "\u041d\u0435\u0442 \u043f\u043e\u0434\u043a\u043b\u044e\u0447\u0435\u043d\u0438\u044f \u043a Ollama. " +
-            "\u041f\u043e\u0445\u043e\u0436\u0435, \u0441\u0435\u0440\u0432\u0435\u0440 \u043d\u0435 \u0437\u0430\u043f\u0443\u0449\u0435\u043d \u0438\u043b\u0438 \u043d\u0435 \u0441\u043b\u0443\u0448\u0430\u0435\u0442 $apiUrl."
+        "Нет подключения к Ollama. " +
+            "Похоже, сервер не запущен или не слушает $apiUrl."
     } else {
-        "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043e\u0431\u0440\u0430\u0442\u0438\u0442\u044c\u0441\u044f \u043a Ollama \u043f\u043e \u0430\u0434\u0440\u0435\u0441\u0443 $apiUrl."
+        "Не удалось обратиться к Ollama по адресу $apiUrl."
     }
 
-    return "$baseMessage \u041f\u0440\u043e\u0432\u0435\u0440\u044c\u0442\u0435, \u0447\u0442\u043e `ollama serve` \u0437\u0430\u043f\u0443\u0449\u0435\u043d. " +
-        "\u0414\u0435\u0442\u0430\u043b\u0438: ${exception.message ?: cause?.message ?: "\u043d\u0435\u0442 \u043e\u043f\u0438\u0441\u0430\u043d\u0438\u044f"}"
+    return "$baseMessage Проверьте, что `ollama serve` запущен. " +
+        "Детали: ${exception.message ?: cause?.message ?: "нет описания"}"
 }
 
 private fun formatHttpError(statusCode: Int, responseBody: String, model: String): String {
     val normalizedBody = responseBody.lowercase()
     return when {
         statusCode == 404 && normalizedBody.contains("model") && normalizedBody.contains("not found") ->
-            "\u041c\u043e\u0434\u0435\u043b\u044c `$model` \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d\u0430 \u0432 Ollama. " +
-                "\u0421\u043d\u0430\u0447\u0430\u043b\u0430 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0435\u0451 \u043a\u043e\u043c\u0430\u043d\u0434\u043e\u0439 `ollama pull $model`."
+            "Модель `$model` не найдена в Ollama. " +
+                "Сначала загрузите её командой `ollama pull $model`."
         statusCode == 404 ->
-            "\u041e\u0448\u0438\u0431\u043a\u0430 404 \u043e\u0442 Ollama. \u041f\u0440\u043e\u0432\u0435\u0440\u044c\u0442\u0435, \u0447\u0442\u043e \u0430\u0434\u0440\u0435\u0441 API \u0443\u043a\u0430\u0437\u0430\u043d \u0432\u0435\u0440\u043d\u043e."
+            "Ошибка 404 от Ollama. Проверьте, что адрес API указан верно."
         statusCode >= 500 ->
-            "\u041e\u0448\u0438\u0431\u043a\u0430 Ollama \u043d\u0430 \u0441\u0442\u043e\u0440\u043e\u043d\u0435 \u0441\u0435\u0440\u0432\u0435\u0440\u0430 ($statusCode). " +
-                "\u041c\u043e\u0436\u043d\u043e \u043f\u043e\u043f\u0440\u043e\u0431\u043e\u0432\u0430\u0442\u044c \u043f\u0435\u0440\u0435\u0437\u0430\u043f\u0443\u0441\u0442\u0438\u0442\u044c `ollama serve`."
+            "Ошибка Ollama на стороне сервера ($statusCode). " +
+                "Можно попробовать перезапустить `ollama serve`."
         else ->
-            "\u041e\u0448\u0438\u0431\u043a\u0430 \u0437\u0430\u043f\u0440\u043e\u0441\u0430 \u043a Ollama API. " +
-                "\u0421\u0442\u0430\u0442\u0443\u0441 $statusCode. \u0422\u0435\u043b\u043e \u043e\u0442\u0432\u0435\u0442\u0430: $responseBody"
+            "Ошибка запроса к Ollama API. " +
+                "Статус $statusCode. Тело ответа: $responseBody"
     }
 }
 
@@ -194,8 +193,8 @@ private fun writeOutputFile(conversation: List<ChatMessage>) {
 }
 
 private fun String.toRussianRole(): String = when (this) {
-    USER_ROLE -> "\u041f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u0442\u0435\u043b\u044c"
-    ASSISTANT_ROLE -> "\u0410\u0441\u0441\u0438\u0441\u0442\u0435\u043d\u0442"
+    USER_ROLE -> "Пользователь"
+    ASSISTANT_ROLE -> "Ассистент"
     else -> replaceFirstChar(Char::uppercase)
 }
 
@@ -210,7 +209,7 @@ private class LoadingIndicator {
             while (running.get()) {
                 val dots = ".".repeat(step % 4)
                 val padding = " ".repeat(3 - dots.length)
-                print("\r\u0410\u0441\u0441\u0438\u0441\u0442\u0435\u043d\u0442 \u0434\u0443\u043c\u0430\u0435\u0442$dots$padding")
+                print("\rАссистент думает$dots$padding")
                 Thread.sleep(350)
                 step++
             }
