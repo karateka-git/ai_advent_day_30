@@ -2,6 +2,11 @@
 
 CLI-приложение на Kotlin для работы с локальной LLM через `Ollama`.
 
+Сейчас проект поддерживает выбор режима запуска через `APP_MODE`:
+
+- `cli` — интерактивный чат в консоли;
+- `server` — заготовка под будущий HTTP API режим.
+
 ## Что делает приложение
 
 - запускает интерактивный чат в консоли;
@@ -38,6 +43,7 @@ ollama pull qwen3.5:4b
 Пример:
 
 ```properties
+APP_MODE=cli
 MODEL=qwen3.5:4b
 OLLAMA_API_URL=http://localhost:11434/api/chat
 ```
@@ -55,14 +61,40 @@ OLLAMA_API_URL=http://localhost:11434/api/chat
 Рекомендуемый запуск на Windows:
 
 ```powershell
-.\gradlew.bat installDist
-.\build\install\ai_advent_day_30\bin\ai_advent_day_30.bat
+.\start.bat
 ```
 
-После запуска:
+`start.bat`:
+
+- предлагает выбрать `APP_MODE` при запуске;
+- собирает install-скрипты через Gradle;
+- запускает приложение с выбранным режимом.
+
+Можно указать режим сразу:
+
+```powershell
+.\start.bat cli
+```
+
+или
+
+```powershell
+.\start.bat server
+```
+
+Сейчас полностью реализован только `cli`-режим. При выборе `server` приложение сообщает, что этот режим будет добавлен следующим этапом.
+
+После запуска `cli`-режима:
 
 - введите сообщение и нажмите Enter;
 - для выхода введите `exit` или `quit`.
+
+## Альтернативный прямой запуск
+
+```powershell
+.\gradlew.bat installDist
+.\build\install\ai_advent_day_30\bin\ai_advent_day_30.bat --mode=cli
+```
 
 ## Проверка локальной модели
 
@@ -82,3 +114,7 @@ curl http://localhost:11434/api/chat -d "{\"model\":\"qwen3.5:4b\",\"messages\":
 
 - ответы модели выводятся в консоль;
 - полный текущий диалог сохраняется в `output.txt`.
+
+## ТЗ
+
+Рабочее ТЗ по приватному локальному AI-сервису лежит в [docs/technical-spec-local-llm-service.md](C:\Users\compadre\Downloads\Projects\AiAdvent\day_30\docs\technical-spec-local-llm-service.md:1).

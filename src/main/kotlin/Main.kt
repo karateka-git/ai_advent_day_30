@@ -21,6 +21,7 @@ import models.OllamaChatResponse
 
 private const val CONFIG_FILE = "config/app.properties"
 private const val OUTPUT_FILE = "output.txt"
+private const val DEFAULT_APP_MODE = "cli"
 private const val DEFAULT_MODEL = "qwen3.5:4b"
 private const val DEFAULT_OLLAMA_API_URL = "http://localhost:11434/api/chat"
 private const val USER_ROLE = "user"
@@ -34,8 +35,16 @@ private val consoleReader = BufferedReader(
 )
 private val systemConsole = System.console()
 
-fun main() {
+fun main(args: Array<String>) {
     val config = loadConfig()
+    val appMode = resolveAppMode(args, config)
+    if (appMode == "server") {
+        println(
+            "\u0420\u0435\u0436\u0438\u043c server \u0435\u0449\u0451 \u043d\u0435 \u0440\u0435\u0430\u043b\u0438\u0437\u043e\u0432\u0430\u043d. " +
+                "\u041d\u0430 \u044d\u0442\u043e\u043c \u044d\u0442\u0430\u043f\u0435 \u0434\u043e\u0441\u0442\u0443\u043f\u0435\u043d \u0442\u043e\u043b\u044c\u043a\u043e cli-\u0440\u0435\u0436\u0438\u043c."
+        )
+        return
+    }
     val model = config.getOptional("MODEL") ?: DEFAULT_MODEL
     val apiUrl = config.getOptional("OLLAMA_API_URL") ?: DEFAULT_OLLAMA_API_URL
     val conversation = mutableListOf<ChatMessage>()
@@ -138,6 +147,25 @@ private fun detectConsoleCharset(): Charset {
 }
 
 private fun readConsoleLine(): String? = systemConsole?.readLine() ?: consoleReader.readLine()
+
+private fun resolveAppMode(args: Array<String>, config: Properties): String {
+    val cliMode = args
+        .firstOrNull { argument -> argument.startsWith("--mode=") }
+        ?.substringAfter('=')
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+
+    val envMode = System.getenv("APP_MODE")
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+
+    val configMode = config.getOptional("APP_MODE")
+
+    return listOfNotNull(cliMode, envMode, configMode)
+        .firstOrNull()
+        ?.lowercase()
+        ?: DEFAULT_APP_MODE
+}
 
 private fun loadConfig(): Properties {
     val configPath = Path.of(CONFIG_FILE)
