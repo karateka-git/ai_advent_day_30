@@ -6,6 +6,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.withCharset
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationCallPipeline
 import io.ktor.server.application.call
 import io.ktor.server.application.install
 import io.ktor.server.engine.ApplicationEngine
@@ -13,13 +14,18 @@ import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import io.ktor.server.plugins.BadRequestException
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.server.request.httpMethod
+import io.ktor.server.request.path
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.Semaphore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -42,6 +48,7 @@ internal class LocalLlmServer(
             port = config.serverPort
         ) {
             configureSerialization(json)
+            configureRequestLogging()
             configureRoutes(config, chatService, rateLimiter, requestSemaphore)
         }.start(wait = wait)
 }
@@ -49,6 +56,34 @@ internal class LocalLlmServer(
 private fun Application.configureSerialization(json: Json) {
     install(ContentNegotiation) {
         json(json)
+    }
+}
+
+private fun Application.configureRequestLogging() {
+    intercept(ApplicationCallPipeline.Monitoring) {
+        val requestId = RequestLogPrinter.nextRequestId()
+        val startedAt = System.nanoTime()
+        val method = call.request.httpMethod.value
+        val path = call.request.path()
+        val clientId = call.request.headers["X-Forwarded-For"]
+            ?.substringBefore(',')
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: call.request.local.remoteHost
+
+        RequestLogPrinter.print(
+            "[$requestId] ${RequestLogPrinter.timestamp()} -> $method $path от $clientId"
+        )
+
+        try {
+            proceed()
+        } finally {
+            val durationMs = (System.nanoTime() - startedAt) / 1_000_000
+            val statusCode = call.response.status()?.value ?: 200
+            RequestLogPrinter.print(
+                "[$requestId] ${RequestLogPrinter.timestamp()} <- $statusCode $method $path за ${durationMs} мс"
+            )
+        }
     }
 }
 
@@ -269,3 +304,19 @@ internal data class LimitsResponse(
     val maxConcurrentRequests: Int,
     val requestTimeoutSeconds: Long
 )
+
+private object RequestLogPrinter {
+    private val lock = Any()
+    private val sequence = AtomicLong(0)
+    private val formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+
+    fun nextRequestId(): Long = sequence.incrementAndGet()
+
+    fun timestamp(): String = LocalDateTime.now().format(formatter)
+
+    fun print(message: String) {
+        synchronized(lock) {
+            println(message)
+        }
+    }
+}
