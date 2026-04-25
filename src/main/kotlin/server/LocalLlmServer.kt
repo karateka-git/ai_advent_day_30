@@ -178,6 +178,16 @@ private fun Application.configureRoutes(
                 val prompt = request.messages.last().content
                 val conversation = request.messages.dropLast(1)
                 val model = request.model ?: config.model
+                val requestId = RequestLogPrinter.nextRequestId()
+
+                RequestLogPrinter.printBlock(
+                    buildList {
+                        add("[$requestId] ${RequestLogPrinter.timestamp()} -> Новый chat-запрос")
+                        add("[$requestId] Клиент: $clientId")
+                        add("[$requestId] Модель: $model")
+                        add("[$requestId] Сообщение: ${prompt.toLogSnippet()}")
+                    }
+                )
 
                 when (
                     val result = chatService.completeChat(
@@ -188,6 +198,12 @@ private fun Application.configureRoutes(
                     )
                 ) {
                     is ChatServiceResult.Success -> {
+                        RequestLogPrinter.printBlock(
+                            listOf(
+                                "[$requestId] Ответ: ${result.assistantMessage.toLogSnippet()}",
+                                "[$requestId] Статус: 200 OK"
+                            )
+                        )
                         call.respondJson(
                             ChatResponse(
                                 message = ChatMessage(
@@ -199,6 +215,12 @@ private fun Application.configureRoutes(
                     }
 
                     is ChatServiceResult.TimeoutError -> {
+                        RequestLogPrinter.printBlock(
+                            listOf(
+                                "[$requestId] Ошибка: Ollama не успел ответить за отведённое время.",
+                                "[$requestId] Статус: 504 Gateway Timeout"
+                            )
+                        )
                         call.respondJson(
                             ErrorResponse("Ollama не успел ответить за отведённое время."),
                             HttpStatusCode.GatewayTimeout
@@ -206,6 +228,12 @@ private fun Application.configureRoutes(
                     }
 
                     is ChatServiceResult.TransportError -> {
+                        RequestLogPrinter.printBlock(
+                            listOf(
+                                "[$requestId] Ошибка: не удалось подключиться к Ollama.",
+                                "[$requestId] Статус: 503 Service Unavailable"
+                            )
+                        )
                         call.respondJson(
                             ErrorResponse("Не удалось подключиться к Ollama."),
                             HttpStatusCode.ServiceUnavailable
@@ -213,6 +241,13 @@ private fun Application.configureRoutes(
                     }
 
                     is ChatServiceResult.HttpError -> {
+                        RequestLogPrinter.printBlock(
+                            listOf(
+                                "[$requestId] Ошибка Ollama: ${result.statusCode}",
+                                "[$requestId] Детали: ${result.responseBody.toLogSnippet()}",
+                                "[$requestId] Статус: 502 Bad Gateway"
+                            )
+                        )
                         call.respondJson(
                             ErrorResponse(
                                 "Ollama вернул ошибку ${result.statusCode}: ${result.responseBody}"
@@ -222,6 +257,12 @@ private fun Application.configureRoutes(
                     }
 
                     is ChatServiceResult.InvalidResponse -> {
+                        RequestLogPrinter.printBlock(
+                            listOf(
+                                "[$requestId] Ошибка: не удалось разобрать ответ Ollama.",
+                                "[$requestId] Статус: 502 Bad Gateway"
+                            )
+                        )
                         call.respondJson(
                             ErrorResponse("Не удалось разобрать ответ Ollama."),
                             HttpStatusCode.BadGateway
@@ -229,6 +270,12 @@ private fun Application.configureRoutes(
                     }
 
                     is ChatServiceResult.ModelError -> {
+                        RequestLogPrinter.printBlock(
+                            listOf(
+                                "[$requestId] Ошибка модели: ${result.message.toLogSnippet()}",
+                                "[$requestId] Статус: 502 Bad Gateway"
+                            )
+                        )
                         call.respondJson(
                             ErrorResponse("Ollama сообщил об ошибке: ${result.message}"),
                             HttpStatusCode.BadGateway
@@ -236,6 +283,12 @@ private fun Application.configureRoutes(
                     }
 
                     ChatServiceResult.EmptyMessage -> {
+                        RequestLogPrinter.printBlock(
+                            listOf(
+                                "[$requestId] Ошибка: Ollama не вернул текст ответа.",
+                                "[$requestId] Статус: 502 Bad Gateway"
+                            )
+                        )
                         call.respondJson(
                             ErrorResponse("Ollama не вернул текст ответа."),
                             HttpStatusCode.BadGateway
@@ -290,6 +343,15 @@ private data class ValidationError(
     val isContextLimitError: Boolean = false
 )
 
+private fun String.toLogSnippet(maxLength: Int = 120): String {
+    val normalized = replace(Regex("\\s+"), " ").trim()
+    return if (normalized.length <= maxLength) {
+        normalized
+    } else {
+        normalized.take(maxLength - 1) + "…"
+    }
+}
+
 @Serializable
 internal data class HealthResponse(
     val status: String,
@@ -317,6 +379,12 @@ private object RequestLogPrinter {
     fun print(message: String) {
         synchronized(lock) {
             println(message)
+        }
+    }
+
+    fun printBlock(lines: List<String>) {
+        synchronized(lock) {
+            lines.forEach(::println)
         }
     }
 }
