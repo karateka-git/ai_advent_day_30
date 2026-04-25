@@ -3,6 +3,7 @@ package server
 import client.OllamaHealthResult
 import config.AppConfig
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.withCharset
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
 import io.ktor.server.application.call
@@ -14,9 +15,11 @@ import io.ktor.server.plugins.BadRequestException
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
+import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
+import java.nio.charset.StandardCharsets
 import java.util.concurrent.Semaphore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -59,7 +62,7 @@ private fun Application.configureRoutes(
         get("/api/health") {
             when (val health = chatService.checkHealth(config.ollamaApiUrl)) {
                 is OllamaHealthResult.Reachable -> {
-                    call.respond(
+                    call.respondJson(
                         HealthResponse(
                             status = "доступен",
                             backend = "доступен",
@@ -69,20 +72,20 @@ private fun Application.configureRoutes(
                 }
 
                 is OllamaHealthResult.Unreachable -> {
-                    call.respond(
-                        HttpStatusCode.ServiceUnavailable,
+                    call.respondJson(
                         HealthResponse(
                             status = "ограниченно доступен",
                             backend = "недоступен",
                             backendUrl = config.ollamaApiUrl
-                        )
+                        ),
+                        HttpStatusCode.ServiceUnavailable
                     )
                 }
             }
         }
 
         get("/api/limits") {
-            call.respond(
+            call.respondJson(
                 LimitsResponse(
                     rateLimitPerMinute = config.rateLimitPerMinute,
                     maxContextChars = config.maxContextChars,
@@ -100,9 +103,9 @@ private fun Application.configureRoutes(
                 ?: call.request.local.remoteHost
 
             if (!rateLimiter.tryAcquire(clientId)) {
-                call.respond(
-                    HttpStatusCode.TooManyRequests,
-                    ErrorResponse("Превышен лимит запросов. Попробуйте позже.")
+                call.respondJson(
+                    ErrorResponse("Превышен лимит запросов. Попробуйте позже."),
+                    HttpStatusCode.TooManyRequests
                 )
                 return@post
             }
@@ -110,9 +113,9 @@ private fun Application.configureRoutes(
             val request = try {
                 call.receive<ChatRequest>()
             } catch (_: BadRequestException) {
-                call.respond(
-                    HttpStatusCode.BadRequest,
-                    ErrorResponse("Не удалось разобрать JSON запроса.")
+                call.respondJson(
+                    ErrorResponse("Не удалось разобрать JSON запроса."),
+                    HttpStatusCode.BadRequest
                 )
                 return@post
             }
@@ -124,14 +127,14 @@ private fun Application.configureRoutes(
                 } else {
                     HttpStatusCode.BadRequest
                 }
-                call.respond(statusCode, ErrorResponse(validationError.message))
+                call.respondJson(ErrorResponse(validationError.message), statusCode)
                 return@post
             }
 
             if (!requestSemaphore.tryAcquire()) {
-                call.respond(
-                    HttpStatusCode.ServiceUnavailable,
-                    ErrorResponse("Сервис временно занят. Попробуйте повторить запрос позже.")
+                call.respondJson(
+                    ErrorResponse("Сервис временно занят. Попробуйте повторить запрос позже."),
+                    HttpStatusCode.ServiceUnavailable
                 )
                 return@post
             }
@@ -150,7 +153,7 @@ private fun Application.configureRoutes(
                     )
                 ) {
                     is ChatServiceResult.Success -> {
-                        call.respond(
+                        call.respondJson(
                             ChatResponse(
                                 message = ChatMessage(
                                     role = "assistant",
@@ -161,46 +164,46 @@ private fun Application.configureRoutes(
                     }
 
                     is ChatServiceResult.TimeoutError -> {
-                        call.respond(
-                            HttpStatusCode.GatewayTimeout,
-                            ErrorResponse("Ollama не успел ответить за отведённое время.")
+                        call.respondJson(
+                            ErrorResponse("Ollama не успел ответить за отведённое время."),
+                            HttpStatusCode.GatewayTimeout
                         )
                     }
 
                     is ChatServiceResult.TransportError -> {
-                        call.respond(
-                            HttpStatusCode.ServiceUnavailable,
-                            ErrorResponse("Не удалось подключиться к Ollama.")
+                        call.respondJson(
+                            ErrorResponse("Не удалось подключиться к Ollama."),
+                            HttpStatusCode.ServiceUnavailable
                         )
                     }
 
                     is ChatServiceResult.HttpError -> {
-                        call.respond(
-                            HttpStatusCode.BadGateway,
+                        call.respondJson(
                             ErrorResponse(
                                 "Ollama вернул ошибку ${result.statusCode}: ${result.responseBody}"
-                            )
+                            ),
+                            HttpStatusCode.BadGateway
                         )
                     }
 
                     is ChatServiceResult.InvalidResponse -> {
-                        call.respond(
-                            HttpStatusCode.BadGateway,
-                            ErrorResponse("Не удалось разобрать ответ Ollama.")
+                        call.respondJson(
+                            ErrorResponse("Не удалось разобрать ответ Ollama."),
+                            HttpStatusCode.BadGateway
                         )
                     }
 
                     is ChatServiceResult.ModelError -> {
-                        call.respond(
-                            HttpStatusCode.BadGateway,
-                            ErrorResponse("Ollama сообщил об ошибке: ${result.message}")
+                        call.respondJson(
+                            ErrorResponse("Ollama сообщил об ошибке: ${result.message}"),
+                            HttpStatusCode.BadGateway
                         )
                     }
 
                     ChatServiceResult.EmptyMessage -> {
-                        call.respond(
-                            HttpStatusCode.BadGateway,
-                            ErrorResponse("Ollama не вернул текст ответа.")
+                        call.respondJson(
+                            ErrorResponse("Ollama не вернул текст ответа."),
+                            HttpStatusCode.BadGateway
                         )
                     }
                 }
@@ -209,6 +212,17 @@ private fun Application.configureRoutes(
             }
         }
     }
+}
+
+private suspend inline fun <reified T> io.ktor.server.application.ApplicationCall.respondJson(
+    payload: T,
+    statusCode: HttpStatusCode = HttpStatusCode.OK
+) {
+    respondText(
+        text = Json.encodeToString(payload),
+        contentType = io.ktor.http.ContentType.Application.Json.withCharset(StandardCharsets.UTF_8),
+        status = statusCode
+    )
 }
 
 private fun validateChatRequest(request: ChatRequest, config: AppConfig): ValidationError? {
