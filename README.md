@@ -1,41 +1,63 @@
 # AI Advent Day 30
 
-Приложение на Kotlin для работы с локальной LLM через `Ollama`.
+Локальный приватный AI-сервис на Kotlin поверх `Ollama`.
 
 Проект поддерживает два режима:
 
 - `cli` — интерактивный чат в консоли;
-- `server` — локальный HTTP API для использования на текущем компьютере и в домашней сети.
+- `server` — локальный HTTP API для текущего компьютера и устройств в домашней сети.
 
-## Что умеет проект
+## Возможности
 
-- запускать чат с локальной моделью через `Ollama`;
-- поднимать HTTP-сервис с endpoint'ами:
+- чат с локальной LLM через `Ollama`;
+- HTTP API:
   - `GET /api/health`
   - `GET /api/limits`
   - `POST /api/chat`
-- ограничивать частоту запросов;
-- ограничивать размер контекста;
-- ограничивать число одновременных запросов;
-- завершать слишком долгие запросы по таймауту;
-- показывать LAN-адреса, по которым сервис доступен в локальной сети.
+- базовые ограничения:
+  - `rate limit`
+  - `max context`
+  - `max concurrent requests`
+  - `request timeout`
+- вывод LAN-адресов при старте сервера;
+- журнал запросов и краткий вывод сообщений в консоль server-режима.
 
 ## Требования
 
 - Java 21
 - установленный `Ollama`
 - загруженная модель, например `qwen3.5:4b`
+- Windows PowerShell для команд из примеров
 
 ## Подготовка
 
-1. Запустите `Ollama`.
-2. При необходимости загрузите модель:
+Запустите `Ollama`:
+
+```powershell
+ollama serve
+```
+
+При необходимости загрузите модель:
 
 ```powershell
 ollama pull qwen3.5:4b
 ```
 
-3. При желании создайте файл `config/app.properties` на основе `config/app.properties.example`.
+Проверка, что `Ollama` доступен:
+
+```powershell
+curl.exe http://localhost:11434/api/version
+```
+
+## Конфигурация
+
+Приложение читает настройки в таком порядке:
+
+1. CLI-аргументы запуска
+2. `config/app.properties`
+3. встроенные значения по умолчанию
+
+Можно создать `config/app.properties` на основе [app.properties.example](C:\Users\compadre\Downloads\Projects\AiAdvent\day_30\config\app.properties.example:1).
 
 Пример:
 
@@ -51,49 +73,68 @@ MAX_CONCURRENT_REQUESTS=4
 REQUEST_TIMEOUT_SECONDS=120
 ```
 
-Если `config/app.properties` отсутствует, приложение использует значения по умолчанию.
+Если `config/app.properties` отсутствует, используются значения по умолчанию.
 
 ## Сборка
 
 ```powershell
+cd C:\Users\compadre\Downloads\Projects\AiAdvent\day_30
 .\gradlew.bat build
 ```
 
 ## Запуск
 
-Рекомендуемый запуск на Windows:
+### CLI-режим
+
+Запуск с настройками по умолчанию:
 
 ```powershell
+cd C:\Users\compadre\Downloads\Projects\AiAdvent\day_30
 .\start.bat
 ```
 
-Можно указать режим сразу:
+Явный запуск `cli`:
 
 ```powershell
+cd C:\Users\compadre\Downloads\Projects\AiAdvent\day_30
 .\start.bat cli
 ```
-
-```powershell
-.\start.bat server
-```
-
-### Запуск в режиме `cli`
 
 После запуска:
 
 - введите сообщение и нажмите Enter;
 - для выхода введите `exit` или `quit`.
 
-Ответы модели будут выводиться в консоль и сохраняться в `output.txt`.
+Ответы модели выводятся в консоль и сохраняются в `output.txt`.
 
-### Запуск в режиме `server`
+### Server-режим
 
-После запуска приложение выводит:
+Запуск с дефолтными настройками:
+
+```powershell
+cd C:\Users\compadre\Downloads\Projects\AiAdvent\day_30
+.\start.bat server
+```
+
+Запуск с переопределением параметров:
+
+```powershell
+cd C:\Users\compadre\Downloads\Projects\AiAdvent\day_30
+.\start.bat server --server-port=9090 --rate-limit-per-minute=5 --max-context-chars=500 --max-concurrent-requests=1 --request-timeout-seconds=10
+```
+
+Можно запускать и напрямую:
+
+```powershell
+C:\Users\compadre\Downloads\Projects\AiAdvent\day_30\build\install\ai_advent_day_30\bin\ai_advent_day_30.bat --mode=server --server-port=9090
+```
+
+После запуска сервер выводит:
 
 - локальный адрес, например `http://localhost:8080`;
-- адреса локальной сети, например `http://192.168.0.14:8080`.
-
-Это означает, что сервис доступен с других устройств в домашней сети, если порт не блокируется файрволом.
+- LAN-адреса, например `http://192.168.0.14:8080`;
+- журнал HTTP-запросов;
+- краткий вывод текста запроса и ответа модели для `POST /api/chat`.
 
 ## HTTP API
 
@@ -101,32 +142,32 @@ REQUEST_TIMEOUT_SECONDS=120
 
 Проверяет, что сервис поднят и может обратиться к `Ollama`.
 
-Пример:
-
 ```powershell
-curl http://localhost:8080/api/health
+curl.exe http://localhost:8080/api/health
 ```
 
 ### `GET /api/limits`
 
-Возвращает текущие ограничения сервиса.
-
-Пример:
+Возвращает текущие лимиты сервиса.
 
 ```powershell
-curl http://localhost:8080/api/limits
+curl.exe http://localhost:8080/api/limits
 ```
 
 ### `POST /api/chat`
 
 Принимает историю сообщений и возвращает ответ модели.
 
-Пример:
+Рекомендуемая проверка в PowerShell:
 
 ```powershell
-curl http://localhost:8080/api/chat ^
-  -H "Content-Type: application/json" ^
-  -d "{\"model\":\"qwen3.5:4b\",\"messages\":[{\"role\":\"user\",\"content\":\"Привет! Ответь одной фразой.\"}]}"
+Invoke-RestMethod -Uri "http://localhost:8080/api/chat" -Method Post -ContentType "application/json; charset=utf-8" -Body '{"messages":[{"role":"user","content":"Привет! Ответь коротко."}]}'
+```
+
+Вывести только текст ответа:
+
+```powershell
+(Invoke-RestMethod -Uri "http://localhost:8080/api/chat" -Method Post -ContentType "application/json; charset=utf-8" -Body '{"messages":[{"role":"user","content":"Привет! Ответь коротко."}]}').message.content
 ```
 
 Пример ответа:
@@ -135,24 +176,41 @@ curl http://localhost:8080/api/chat ^
 {
   "message": {
     "role": "assistant",
-    "content": "Привет! Я работаю локально."
+    "content": "Привет! Чем могу помочь?"
   }
 }
 ```
 
-## Проверка по локальной сети
+## Проверка по сети
 
-После запуска `server`-режима проверьте сервис:
+Сервис доступен по локальной сети, если:
 
-```powershell
-curl http://<ваш-lan-ip>:8080/api/health
+- сервер запущен на `0.0.0.0`;
+- порт не блокируется Windows Firewall;
+- второе устройство находится в той же сети.
+
+Проверка с другого устройства:
+
+```text
+http://192.168.0.14:8080/api/health
 ```
 
-Например:
+Или:
 
 ```powershell
-curl http://192.168.0.14:8080/api/health
+curl.exe http://192.168.0.14:8080/api/health
 ```
+
+Подтверждение, что `health` открывается по локальному IP с другого устройства:
+
+![Проверка доступа по локальной сети](docs/images/local-network-access-proof.jpg)
+
+Из браузера удобно проверять:
+
+- `/api/health`
+- `/api/limits`
+
+Для `/api/chat` нужен `POST`, поэтому используйте `Invoke-RestMethod`, `curl.exe`, Postman или DevTools `fetch(...)`.
 
 ## Проверка нагрузки через `hey`
 
@@ -161,24 +219,91 @@ curl http://192.168.0.14:8080/api/health
 Проверка `health`:
 
 ```powershell
-hey -n 20 -c 5 http://localhost:8080/api/health
+hey -n 10 -c 5 http://localhost:8080/api/health
 ```
 
 Проверка `chat`:
 
 ```powershell
-hey -n 10 -c 5 -m POST ^
-  -H "Content-Type: application/json" ^
-  -d "{\"messages\":[{\"role\":\"user\",\"content\":\"Привет! Ответь коротко.\"}]}" ^
-  http://localhost:8080/api/chat
+hey -n 10 -c 5 -m POST -H "Content-Type: application/json; charset=utf-8" -d "{\"messages\":[{\"role\":\"user\",\"content\":\"test\"}]}" http://localhost:8080/api/chat
 ```
 
-Что стоит смотреть в результате:
+Что смотреть в результате:
 
-- нет ли `429`, если лимит не должен был сработать;
-- нет ли `503`, если сервер не должен быть перегружен;
-- нет ли `504`, если backend отвечает быстро;
-- выдерживает ли сервис 5–10 параллельных запросов.
+- `Status code distribution`
+- `Requests/sec`
+- `Average`
+- отсутствие неожиданных `429`, `503`, `504`
+
+## Сценарий проверки
+
+### Основной сценарий
+
+1. Поднять `Ollama`.
+2. Поднять сервер проекта с дефолтными настройками.
+3. Проверить `health`.
+4. Проверить `limits`.
+5. Отправить `POST /api/chat`.
+6. Проверить доступ с другого устройства по LAN.
+7. Выполнить быструю нагрузочную проверку через `hey`.
+
+### Корнер-кейсы
+
+Для корнер-кейсов удобно временно перезапускать server-режим с CLI-переопределениями.
+
+`429 Too Many Requests`:
+
+```powershell
+.\start.bat server --rate-limit-per-minute=2
+```
+
+Проверка:
+
+```powershell
+1..3 | ForEach-Object { try { (Invoke-RestMethod -Uri "http://localhost:8080/api/chat" -Method Post -ContentType "application/json; charset=utf-8" -Body '{"messages":[{"role":"user","content":"test"}]}') | ConvertTo-Json -Depth 5 } catch { $_.Exception.Response.StatusCode.value__ } }
+```
+
+`413 Payload Too Large`:
+
+```powershell
+.\start.bat server --max-context-chars=5
+```
+
+Проверка:
+
+```powershell
+try { Invoke-RestMethod -Uri "http://localhost:8080/api/chat" -Method Post -ContentType "application/json; charset=utf-8" -Body '{"messages":[{"role":"user","content":"Это слишком длинное сообщение"}]}' } catch { $_.Exception.Response.StatusCode.value__ }
+```
+
+`503 Service Unavailable`:
+
+```powershell
+.\start.bat server --max-concurrent-requests=1 --request-timeout-seconds=30
+```
+
+Проверка:
+
+```powershell
+1..2 | ForEach-Object { Start-Job { try { Invoke-RestMethod -Uri "http://localhost:8080/api/chat" -Method Post -ContentType "application/json; charset=utf-8" -Body '{"messages":[{"role":"user","content":"Напиши длинный подробный ответ на 50 пунктов"}]}' } catch { $_.Exception.Response.StatusCode.value__ } } } | Wait-Job | Receive-Job
+```
+
+`504 Gateway Timeout`:
+
+```powershell
+.\start.bat server --request-timeout-seconds=1
+```
+
+Проверка:
+
+```powershell
+try { Invoke-RestMethod -Uri "http://localhost:8080/api/chat" -Method Post -ContentType "application/json; charset=utf-8" -Body '{"messages":[{"role":"user","content":"Подробно распиши 100 идей для стартапа с пояснениями"}]}' } catch { $_.Exception.Response.StatusCode.value__ }
+```
+
+После корнер-кейсов вернитесь к обычному запуску:
+
+```powershell
+.\start.bat server
+```
 
 ## Полезные файлы
 
