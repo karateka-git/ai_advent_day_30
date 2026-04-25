@@ -31,29 +31,43 @@ internal data class AppConfig(
 
         fun load(args: Array<String>): AppConfig {
             val properties = loadProperties()
-            val appMode = resolveAppMode(args, properties)
+            val cliArguments = parseCliArguments(args)
+            val appMode = resolveAppMode(cliArguments, properties)
 
             return AppConfig(
                 appMode = appMode,
-                model = properties.getOptional("MODEL") ?: DEFAULT_MODEL,
-                ollamaApiUrl = properties.getOptional("OLLAMA_API_URL") ?: DEFAULT_OLLAMA_API_URL,
-                serverHost = properties.getOptional("SERVER_HOST") ?: DEFAULT_SERVER_HOST,
-                serverPort = properties.getOptional("SERVER_PORT")?.toIntOrNull() ?: DEFAULT_SERVER_PORT,
-                rateLimitPerMinute = properties.getOptional("RATE_LIMIT_PER_MINUTE")?.toIntOrNull()
+                model = cliArguments["model"]
+                    ?: properties.getOptional("MODEL")
+                    ?: DEFAULT_MODEL,
+                ollamaApiUrl = cliArguments["ollama-api-url"]
+                    ?: properties.getOptional("OLLAMA_API_URL")
+                    ?: DEFAULT_OLLAMA_API_URL,
+                serverHost = cliArguments["server-host"]
+                    ?: properties.getOptional("SERVER_HOST")
+                    ?: DEFAULT_SERVER_HOST,
+                serverPort = cliArguments["server-port"]?.toIntOrNull()
+                    ?: properties.getOptional("SERVER_PORT")?.toIntOrNull()
+                    ?: DEFAULT_SERVER_PORT,
+                rateLimitPerMinute = cliArguments["rate-limit-per-minute"]?.toIntOrNull()
+                    ?: properties.getOptional("RATE_LIMIT_PER_MINUTE")?.toIntOrNull()
                     ?: DEFAULT_RATE_LIMIT_PER_MINUTE,
-                maxContextChars = properties.getOptional("MAX_CONTEXT_CHARS")?.toIntOrNull()
+                maxContextChars = cliArguments["max-context-chars"]?.toIntOrNull()
+                    ?: properties.getOptional("MAX_CONTEXT_CHARS")?.toIntOrNull()
                     ?: DEFAULT_MAX_CONTEXT_CHARS,
-                maxConcurrentRequests = properties.getOptional("MAX_CONCURRENT_REQUESTS")?.toIntOrNull()
+                maxConcurrentRequests = cliArguments["max-concurrent-requests"]?.toIntOrNull()
+                    ?: properties.getOptional("MAX_CONCURRENT_REQUESTS")?.toIntOrNull()
                     ?: DEFAULT_MAX_CONCURRENT_REQUESTS,
-                requestTimeoutSeconds = properties.getOptional("REQUEST_TIMEOUT_SECONDS")?.toLongOrNull()
+                requestTimeoutSeconds = cliArguments["request-timeout-seconds"]?.toLongOrNull()
+                    ?: properties.getOptional("REQUEST_TIMEOUT_SECONDS")?.toLongOrNull()
                     ?: DEFAULT_REQUEST_TIMEOUT_SECONDS
             )
         }
 
-        private fun resolveAppMode(args: Array<String>, properties: Properties): String {
-            val cliMode = args
-                .firstOrNull { argument -> argument.startsWith("--mode=") }
-                ?.substringAfter('=')
+        private fun resolveAppMode(
+            cliArguments: Map<String, String>,
+            properties: Properties
+        ): String {
+            val cliMode = cliArguments["mode"]
                 ?.trim()
                 ?.takeIf { it.isNotEmpty() }
 
@@ -82,6 +96,22 @@ internal data class AppConfig(
                 StringReader(content).use(::load)
             }
         }
+
+        private fun parseCliArguments(args: Array<String>): Map<String, String> =
+            args.mapNotNull { argument ->
+                if (!argument.startsWith("--") || !argument.contains('=')) {
+                    return@mapNotNull null
+                }
+
+                val key = argument.substringAfter("--").substringBefore('=').trim()
+                val value = argument.substringAfter('=').trim().trim('"')
+
+                if (key.isEmpty() || value.isEmpty()) {
+                    null
+                } else {
+                    key.lowercase() to value
+                }
+            }.toMap()
 
         private fun Properties.getOptional(key: String): String? =
             getProperty(key)?.takeIf { it.isNotBlank() }
